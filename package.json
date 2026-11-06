@@ -1,0 +1,14 @@
+{
+  "name": "oc-chat-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal opaque envelope relay for OC_CHAT",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
