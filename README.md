@@ -47,3 +47,12 @@ direction, and envelope size.
 - production deployment and external connectivity test
 
 Contract tests must be extended before connecting the Android app or OpenClaw.
+# OC_CHAT Relay
+
+The relay forwards opaque, already encrypted and signed envelopes. It does
+not resolve keys, verify endpoint signatures or decrypt payloads.
+
+The accepted wire format is documented in `docs/OC-CHAT-ENVELOPE-V1.md` and
+validated as `version: 1`. TLS termination, authentication and persistence
+remain deployment responsibilities; the development server requires an auth
+token unless explicitly put into insecure development mode.

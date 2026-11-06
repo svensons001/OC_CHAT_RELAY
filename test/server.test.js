@@ -17,7 +17,7 @@ test('requires auth and exposes health without auth', async () => withServer(asy
 }));
 
 test('stores opaque envelopes, deduplicates, lists and acknowledges', async () => withServer(async (base) => {
-  const envelope = { id: 'm1', sender: 'alice', recipient: 'bob', payload: 'ciphertext-only', signature: 'signed-envelope', createdAt: Date.now(), expiresAt: Date.now() + 30_000 };
+  const envelope = { version: 1, id: 'm1', sender: 'alice', recipient: 'bob', payload: 'ciphertext-only', signature: 'signed-envelope', createdAt: Date.now(), expiresAt: Date.now() + 30_000 };
   const first = await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: headers(), body: JSON.stringify(envelope) });
   assert.equal(first.status, 202);
   assert.deepEqual(await first.json(), { accepted: true, duplicate: false, id: 'm1' });
@@ -32,7 +32,7 @@ test('stores opaque envelopes, deduplicates, lists and acknowledges', async () =
 }));
 
 test('rejects expired envelopes and plaintext-sized payloads only by envelope limit', async () => withServer(async (base) => {
-  const expired = { id: 'old', sender: 'a', recipient: 'b', payload: 'ciphertext', signature: 'sig', expiresAt: Date.now() - 1 };
+  const expired = { version: 1, id: 'old', sender: 'a', recipient: 'b', payload: 'ciphertext', signature: 'sig', createdAt: Date.now() - 2_000, expiresAt: Date.now() - 1 };
   const response = await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: headers(), body: JSON.stringify(expired) });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: 'invalid_expiry' });
