@@ -1,5 +1,7 @@
 # OC_CHAT_RELAY
 
+![OC_CHAT Relay Clawy Logo](assets/oc_chat_logo.png)
+
 Minimal relay for OC_CHAT's **already encrypted** and signed envelopes.
 
 The relay is deliberately content-blind: it does not create peer keys,
