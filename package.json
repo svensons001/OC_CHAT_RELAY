@@ -1,5 +1,6 @@
 {
   "name": "oc-chat-relay",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "version": "0.1.0",
   "private": true,
   "description": "Minimal opaque envelope relay for OC_CHAT",

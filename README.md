@@ -47,3 +47,7 @@ direction, and envelope size.
 - production deployment and external connectivity test
 
 Contract tests must be extended before connecting the Android app or OpenClaw.
+
+## License
+
+This project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use requires separate permission from the copyright holder.
