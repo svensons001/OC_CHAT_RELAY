@@ -1,5 +1,6 @@
 services:
   oc-chat-relay:
+    ports: !reset []
     networks:
       relay_ingress:
         aliases:

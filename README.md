@@ -62,13 +62,13 @@ docker compose -f compose.yaml -f compose.tunnel.yaml up -d
 docker network connect --alias cloudflared-tunnel oc-chat-relay-ingress cloudflared-tunnel
 ```
 
-Cloudflare Tunnel ingress can then target `http://oc-chat-relay:15340`, while
-host port publishing remains loopback-only. If the connector container is
-recreated later, reattach it to the internal network. The selected public
+Cloudflare Tunnel ingress can then target `http://oc-chat-relay:15340`.
+The tunnel overlay removes host port publishing entirely; only the connector
+attached to the internal network can reach the relay. If the connector
+container is recreated later, reattach it to the internal network. The selected public
 hostname for this deployment is `relay.sven79.de`; DNS/ingress are managed
-separately and are not changed by Compose. The container was built and the
-Compose overlays were validated locally, but no service has been started by
-this repository change.
+separately and are not changed by Compose. The Compose overlay only defines
+network membership; service lifecycle and Cloudflare routing are operator-managed.
 
 ## Identity-scoped relay credentials
 
