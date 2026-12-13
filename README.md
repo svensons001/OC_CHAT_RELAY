@@ -70,6 +70,14 @@ hostname for this deployment is `relay.sven79.de`; DNS/ingress are managed
 separately and are not changed by Compose. The Compose overlay only defines
 network membership; service lifecycle and Cloudflare routing are operator-managed.
 
+## Current deployment status (2026-12-13)
+
+- `relay.sven79.de` is a proxied DNS CNAME to the existing `btcpay-checkout` Cloudflare Tunnel. Tunnel ingress routes it to `http://oc-chat-relay:15340`; the existing `pay.sven79.de` route and 404 fallback are preserved.
+- The relay container is running on the internal Docker network `oc-chat-relay-ingress`. The `cloudflared-tunnel` connector is attached to that network; the relay has no host-published port and is not attached to the BTCPay application network.
+- External checks: HTTPS `/healthz` returns 200 with a valid certificate; an unauthenticated inbox request returns 401. The relay has no configured peer tokens yet, so peer operations are not provisioned.
+- The operator/admin token is stored only in the host deployment `.env` (mode 0600); no token value is committed. Cloudflare terminates public HTTPS and can observe HTTP request headers, including future bearer tokens, and transport metadata. E2E envelope payloads remain encrypted; Cloudflare is still in the authentication/availability trust boundary.
+- No phone/OpenClaw peer was paired, no Muse prompt was sent, and no Gateway binding was changed.
+
 ## Identity-scoped relay credentials
 
 Keep the legacy `OC_RELAY_AUTH_TOKEN` as an operator/admin credential; do not
