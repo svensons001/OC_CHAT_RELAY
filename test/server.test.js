@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRelayServer } from '../src/server.js';
 
-async function withServer(fn) {
-  const server = createRelayServer({ authToken: 'test-token', maxTtlMs: 60_000 });
+async function withServer(fn, options = {}) {
+  const server = createRelayServer({ authToken: 'test-token', maxTtlMs: 60_000, ...options });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   try { await fn(`http://127.0.0.1:${port}`); } finally { await new Promise((resolve) => server.close(resolve)); }
@@ -36,4 +37,38 @@ test('rejects expired envelopes and plaintext-sized payloads only by envelope li
   const response = await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: headers(), body: JSON.stringify(expired) });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: 'invalid_expiry' });
+}));
+
+
+test('scoped peer tokens restrict sender, inbox and acknowledgement identity', async () => {
+  const hash = (token) => createHash('sha256').update(token).digest('hex');
+  await withServer(async (base) => {
+    const alice = { authorization: 'Bearer alice-token', 'content-type': 'application/json' };
+    const bob = { authorization: 'Bearer bob-token', 'content-type': 'application/json' };
+    const envelope = { version: 1, id: 'm-scoped', sender: 'alice', recipient: 'bob', payload: 'Y2lwaGVydGV4dA==', signature: 'c2ln', createdAt: Date.now(), expiresAt: Date.now() + 30_000 };
+    assert.equal((await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: alice, body: JSON.stringify(envelope) })).status, 202);
+    assert.equal((await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: alice, body: JSON.stringify({ ...envelope, id: 'm-forged', sender: 'bob' }) })).status, 403);
+    assert.equal((await fetch(`${base}/v1/inbox/alice`, { headers: alice })).status, 200);
+    assert.equal((await fetch(`${base}/v1/inbox/bob`, { headers: alice })).status, 403);
+    const inbox = await fetch(`${base}/v1/inbox/bob`, { headers: bob });
+    assert.equal((await inbox.json()).envelopes[0].id, 'm-scoped');
+    assert.equal((await fetch(`${base}/v1/inbox/bob/ack`, { method: 'POST', headers: alice, body: JSON.stringify({ ids: ['m-scoped'] }) })).status, 403);
+    assert.equal((await fetch(`${base}/v1/inbox/bob/ack`, { method: 'POST', headers: bob, body: JSON.stringify({ ids: ['m-scoped'] }) })).status, 200);
+  }, { peerTokenHashes: { alice: hash('alice-token'), bob: hash('bob-token') } });
+});
+
+test('bounded long poll wakes when an envelope arrives', async () => withServer(async (base) => {
+  const pending = fetch(`${base}/v1/inbox/bob?waitMs=2000`, { headers: { authorization: 'Bearer test-token' } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const envelope = { version: 1, id: 'm-wake', sender: 'alice', recipient: 'bob', payload: 'Y2lwaGVydGV4dA==', signature: 'c2ln', createdAt: Date.now(), expiresAt: Date.now() + 30_000 };
+  await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: headers(), body: JSON.stringify(envelope) });
+  const response = await pending;
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).envelopes[0].id, 'm-wake');
+}));
+
+test('rejects a long-poll duration above the configured cap', async () => withServer(async (base) => {
+  const response = await fetch(`${base}/v1/inbox/bob?waitMs=25001`, { headers: { authorization: 'Bearer test-token' } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'invalid_wait_ms' });
 }));
