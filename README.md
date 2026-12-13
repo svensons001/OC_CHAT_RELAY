@@ -50,9 +50,25 @@ docker compose build
 docker compose up -d
 ```
 
-A TLS reverse proxy must separately terminate HTTPS and proxy to the local
-listener before phone/OpenClaw clients can use an external URL. The container
-was built and Compose syntax validated locally, but it has not been started.
+A TLS reverse proxy or Cloudflare Tunnel must separately terminate HTTPS
+before phone/OpenClaw clients can use an external URL. For the existing
+`cloudflared-tunnel` connector, `compose.tunnel.yaml` attaches the relay only to
+an internal Docker network named `oc-chat-relay-ingress`; it does not attach to
+the BTCPay application network. After creating the relay container, attach the
+existing connector to that internal network once:
+
+```sh
+docker compose -f compose.yaml -f compose.tunnel.yaml up -d
+docker network connect --alias cloudflared-tunnel oc-chat-relay-ingress cloudflared-tunnel
+```
+
+Cloudflare Tunnel ingress can then target `http://oc-chat-relay:15340`, while
+host port publishing remains loopback-only. If the connector container is
+recreated later, reattach it to the internal network. The selected public
+hostname for this deployment is `relay.sven79.de`; DNS/ingress are managed
+separately and are not changed by Compose. The container was built and the
+Compose overlays were validated locally, but no service has been started by
+this repository change.
 
 ## Identity-scoped relay credentials
 

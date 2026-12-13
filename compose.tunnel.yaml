@@ -1,0 +1,11 @@
+services:
+  oc-chat-relay:
+    networks:
+      relay_ingress:
+        aliases:
+          - oc-chat-relay
+
+networks:
+  relay_ingress:
+    name: oc-chat-relay-ingress
+    internal: true
