@@ -7,7 +7,8 @@ Minimal relay for OC_CHAT's **already encrypted** and signed envelopes.
 The relay is deliberately content-blind: it does not create peer keys,
 decrypt payloads, validate application signatures, or terminate E2E sessions.
 It authenticates the relay client, validates envelope shape/expiry, keeps a
-bounded in-memory queue, and forwards opaque payloads.
+bounded queue, and forwards opaque payloads. Queue persistence is opt-in via
+an atomic, mode-0600 JSON state file; the default remains memory-only.
 
 ## Current MVP
 
@@ -21,8 +22,8 @@ bounded in-memory queue, and forwards opaque payloads.
 - bounded long polling (maximum 25 seconds)
 - seven-day maximum envelope lifetime
 - 64 KiB maximum payload
-- 1,000 envelopes per recipient
-- no disk persistence; restart drops queued envelopes intentionally
+- 1,000 envelopes per recipient and 10,000 total
+- optional durable state file (`OC_RELAY_STATE_FILE`), 64 MiB cap; acknowledged and expired envelopes are removed
 
 Run locally:
 
@@ -31,7 +32,27 @@ OC_RELAY_AUTH_TOKEN='set-outside-the-repository' npm start
 ```
 
 The process binds to `127.0.0.1:15340` by default. Put it behind a TLS
-reverse proxy for remote use. Never commit bearer tokens or TLS private keys.
+reverse proxy for remote use; no public TLS route is created by this repository.
+Never commit bearer tokens or TLS private keys.
+
+## Local container deployment template
+
+`Dockerfile` and `compose.yaml` build a non-root container with a pinned Node
+base-image digest, read-only root filesystem, a named durable queue volume, and
+host publishing restricted to `127.0.0.1:15340`. This is a deployment template;
+it is not running on the OpenClaw host and has not been exposed externally.
+
+```sh
+cp .env.example .env
+# Edit .env locally with real credentials; never commit it.
+docker compose config
+docker compose build
+docker compose up -d
+```
+
+A TLS reverse proxy must separately terminate HTTPS and proxy to the local
+listener before phone/OpenClaw clients can use an external URL. The container
+was built and Compose syntax validated locally, but it has not been started.
 
 ## Identity-scoped relay credentials
 
@@ -57,7 +78,8 @@ The phone may request `waitMs=1..25000` on its own inbox. The relay holds the
 request until an envelope arrives or the limit expires, then returns the normal
 `{ envelopes, next }` response. The client must reconnect after each response;
 the server has no WebSocket session. Cancellation by the HTTP client releases
-the waiter. Queue contents remain in-memory and are not durable across restart.
+the waiter. When `OC_RELAY_STATE_FILE` is set, opaque queued envelopes and ACKs
+survive process restart; otherwise the queue is memory-only.
 
 ## Security boundary
 
@@ -69,9 +91,9 @@ direction, and envelope size.
 
 ## Not implemented yet
 
-- persistent storage
+- external TLS/reverse-proxy route and connectivity test
+- protected per-peer token provisioning/rotation workflow
 - WebSocket transport
-- public TLS/reverse-proxy deployment or external connectivity test
 - versioned cross-endpoint cryptographic provider
 - pairing/onboarding and token issuance UI
 - production abuse controls

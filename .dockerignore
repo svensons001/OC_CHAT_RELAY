@@ -1,0 +1,10 @@
+.git
+.env
+relay-data
+node_modules
+coverage
+*.log
+test
+docs
+README.md
+assets

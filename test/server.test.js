@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRelayServer } from '../src/server.js';
 
 async function withServer(fn, options = {}) {
@@ -55,6 +58,39 @@ test('scoped peer tokens restrict sender, inbox and acknowledgement identity', a
     assert.equal((await fetch(`${base}/v1/inbox/bob/ack`, { method: 'POST', headers: alice, body: JSON.stringify({ ids: ['m-scoped'] }) })).status, 403);
     assert.equal((await fetch(`${base}/v1/inbox/bob/ack`, { method: 'POST', headers: bob, body: JSON.stringify({ ids: ['m-scoped'] }) })).status, 200);
   }, { peerTokenHashes: { alice: hash('alice-token'), bob: hash('bob-token') } });
+});
+
+test('persists opaque queued envelopes and acknowledgements across restart', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'oc-chat-relay-'));
+  const stateFile = join(directory, 'queue.json');
+  const options = { authToken: 'test-token', stateFile, maxTtlMs: 60_000 };
+  const envelope = { version: 1, id: 'm-persist', sender: 'alice', recipient: 'bob', payload: 'opaque-ciphertext', signature: 'opaque-signature', createdAt: Date.now(), expiresAt: Date.now() + 30_000 };
+  const serve = async (server, action) => {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try { await action(base); } finally { await new Promise((resolve) => server.close(resolve)); }
+  };
+  try {
+    await serve(createRelayServer(options), async (base) => {
+      const result = await fetch(`${base}/v1/envelopes`, { method: 'POST', headers: headers(), body: JSON.stringify(envelope) });
+      assert.equal(result.status, 202);
+    });
+    assert.equal(statSync(stateFile).mode & 0o777, 0o600);
+    const persisted = readFileSync(stateFile, 'utf8');
+    assert.match(persisted, /opaque-ciphertext/);
+    await serve(createRelayServer(options), async (base) => {
+      const inbox = await fetch(`${base}/v1/inbox/bob`, { headers: { authorization: 'Bearer test-token' } });
+      assert.equal((await inbox.json()).envelopes[0].id, 'm-persist');
+      const ack = await fetch(`${base}/v1/inbox/bob/ack`, { method: 'POST', headers: headers(), body: JSON.stringify({ ids: ['m-persist'] }) });
+      assert.deepEqual(await ack.json(), { acknowledged: 1 });
+    });
+    await serve(createRelayServer(options), async (base) => {
+      const inbox = await fetch(`${base}/v1/inbox/bob`, { headers: { authorization: 'Bearer test-token' } });
+      assert.deepEqual((await inbox.json()).envelopes, []);
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('bounded long poll wakes when an envelope arrives', async () => withServer(async (base) => {

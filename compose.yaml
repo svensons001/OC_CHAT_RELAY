@@ -1,0 +1,36 @@
+services:
+  oc-chat-relay:
+    build: .
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    ports:
+      - "127.0.0.1:15340:15340"
+    volumes:
+      - relay-state:/data
+    environment:
+      OC_RELAY_AUTH_TOKEN: ${OC_RELAY_AUTH_TOKEN:?set an operator token in .env}
+      OC_RELAY_PEER_TOKEN_HASHES_JSON: ${OC_RELAY_PEER_TOKEN_HASHES_JSON:-}
+      OC_RELAY_STATE_FILE: /data/relay-state.json
+      OC_RELAY_BIND_HOST: 0.0.0.0
+      PORT: 15340
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:15340/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  relay-state:

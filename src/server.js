@@ -1,10 +1,14 @@
 import http from 'node:http';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const DEFAULT_MAX_PAYLOAD = 64 * 1024;
 const DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_QUEUE = 1000;
 const MAX_WAIT_MS = 25_000;
+const DEFAULT_MAX_TOTAL_QUEUE = 10_000;
+const MAX_STATE_FILE_BYTES = 64 * 1024 * 1024;
 const ENVELOPE_VERSION = 1;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -98,6 +102,55 @@ function validateEnvelope(input, now, maxPayload, maxTtlMs) {
   });
 }
 
+function loadQueues(stateFile, { now, maxPayload, maxTtlMs, maxQueue, maxTotalQueue }) {
+  if (!stateFile || !existsSync(stateFile)) return new Map();
+  const stats = statSync(stateFile);
+  if (!stats.isFile() || stats.size > MAX_STATE_FILE_BYTES) throw new Error('invalid_relay_state_file_size');
+  let state;
+  try {
+    state = JSON.parse(readFileSync(stateFile, 'utf8'));
+  } catch {
+    throw new Error('invalid_relay_state_file');
+  }
+  if (state?.version !== 1 || !Array.isArray(state.envelopes)) throw new Error('invalid_relay_state_file');
+  const queues = new Map();
+  let total = 0;
+  for (const raw of state.envelopes) {
+    if (Number(raw?.expiresAt) <= now) continue;
+    const envelope = validateEnvelope(raw, now, maxPayload, maxTtlMs);
+    const queue = queues.get(envelope.recipient) ?? [];
+    if (queue.length >= maxQueue || ++total > maxTotalQueue) throw new Error('relay_state_queue_limit_exceeded');
+    queue.push(envelope);
+    queues.set(envelope.recipient, queue);
+  }
+  return queues;
+}
+
+function persistQueues(stateFile, queues) {
+  if (!stateFile) return;
+  const envelopes = [...queues.values()].flat();
+  const content = JSON.stringify({ version: 1, envelopes });
+  if (Buffer.byteLength(content, 'utf8') > MAX_STATE_FILE_BYTES) throw new Error('relay_state_file_too_large');
+  const directory = dirname(stateFile);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const temporary = `${stateFile}.${process.pid}.${randomUUID()}.tmp`;
+  let descriptor;
+  try {
+    descriptor = openSync(temporary, 'wx', 0o600);
+    writeFileSync(descriptor, content, 'utf8');
+    fsyncSync(descriptor);
+    closeSync(descriptor);
+    descriptor = undefined;
+    renameSync(temporary, stateFile);
+    const dirDescriptor = openSync(directory, 'r');
+    try { fsyncSync(dirDescriptor); } finally { closeSync(dirDescriptor); }
+  } catch (error) {
+    if (descriptor !== undefined) closeSync(descriptor);
+    try { unlinkSync(temporary); } catch {}
+    throw new Error('persistence_failed', { cause: error });
+  }
+}
+
 function inboxSlice(queue, after, limit) {
   const start = after ? Math.max(queue.findIndex((item) => item.id === after) + 1, 0) : 0;
   return { start, envelopes: queue.slice(start, start + limit) };
@@ -111,7 +164,10 @@ export function createRelayServer(options = {}) {
   const maxPayload = options.maxPayload ?? DEFAULT_MAX_PAYLOAD;
   const maxTtlMs = options.maxTtlMs ?? DEFAULT_TTL_MS;
   const maxQueue = options.maxQueue ?? DEFAULT_MAX_QUEUE;
-  const queues = new Map();
+  const maxTotalQueue = options.maxTotalQueue ?? DEFAULT_MAX_TOTAL_QUEUE;
+  const stateFileValue = options.stateFile ?? process.env.OC_RELAY_STATE_FILE ?? '';
+  const stateFile = stateFileValue ? resolve(stateFileValue) : '';
+  const queues = loadQueues(stateFile, { now: Date.now(), maxPayload, maxTtlMs, maxQueue, maxTotalQueue });
   const waiters = new Map();
 
   function wakeRecipient(recipient) {
@@ -143,17 +199,20 @@ export function createRelayServer(options = {}) {
   }
 
   function purge(now = Date.now()) {
+    let changed = false;
     for (const [recipient, queue] of queues) {
       const fresh = queue.filter((envelope) => envelope.expiresAt > now);
+      if (fresh.length !== queue.length) changed = true;
       if (fresh.length) queues.set(recipient, fresh);
       else queues.delete(recipient);
     }
+    return changed;
   }
 
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://relay.invalid');
-      purge();
+      if (purge()) persistQueues(stateFile, queues);
       if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { status: 'ok' });
       const principal = authenticate(req, authToken, allowInsecureDev, peerTokenHashes);
       if (!principal) return json(res, 401, { error: 'unauthorized' });
@@ -164,9 +223,18 @@ export function createRelayServer(options = {}) {
         if (principal.peerId && envelope.sender !== principal.peerId) return json(res, 403, { error: 'sender_not_authorized' });
         const queue = queues.get(envelope.recipient) ?? [];
         if (queue.some((item) => item.id === envelope.id)) return json(res, 202, { accepted: true, duplicate: true, id: envelope.id });
+        const total = [...queues.values()].reduce((count, items) => count + items.length, 0);
         if (queue.length >= maxQueue) return json(res, 429, { error: 'recipient_queue_full' });
+        if (total >= maxTotalQueue) return json(res, 429, { error: 'relay_queue_full' });
         queue.push(envelope);
         queues.set(envelope.recipient, queue);
+        try {
+          persistQueues(stateFile, queues);
+        } catch (error) {
+          queue.pop();
+          if (!queue.length) queues.delete(envelope.recipient);
+          throw error;
+        }
         wakeRecipient(envelope.recipient);
         return json(res, 202, { accepted: true, duplicate: false, id: envelope.id });
       }
@@ -202,11 +270,17 @@ export function createRelayServer(options = {}) {
         const remove = new Set(input.ids);
         const remaining = queue.filter((item) => !remove.has(item.id));
         if (remaining.length) queues.set(recipient, remaining); else queues.delete(recipient);
+        try {
+          persistQueues(stateFile, queues);
+        } catch (error) {
+          queues.set(recipient, queue);
+          throw error;
+        }
         return json(res, 200, { acknowledged: queue.length - remaining.length });
       }
       return json(res, 404, { error: 'not_found' });
     } catch (error) {
-      const status = error.message === 'body_too_large' ? 413 : 400;
+      const status = error.message === 'body_too_large' ? 413 : error.message === 'persistence_failed' ? 500 : 400;
       if (!res.headersSent && !res.destroyed) return json(res, status, { error: error.message || 'bad_request' });
     }
   });
@@ -216,6 +290,7 @@ export function createRelayServer(options = {}) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 15340);
+  const bindHost = process.env.OC_RELAY_BIND_HOST ?? '127.0.0.1';
   const server = createRelayServer();
-  server.listen(port, '127.0.0.1', () => console.log(`OC_CHAT relay listening on 127.0.0.1:${port}`));
+  server.listen(port, bindHost, () => console.log(`OC_CHAT relay listening on ${bindHost}:${port}`));
 }
