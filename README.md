@@ -47,3 +47,5 @@ direction, and envelope size.
 - production deployment and external connectivity test
 
 Contract tests must be extended before connecting the Android app or OpenClaw.
+
+Maintainers can inspect the repository's Actions tab for Copilot dispatch workflow run status.
