@@ -29,6 +29,13 @@ OC_RELAY_AUTH_TOKEN='set-outside-the-repository' npm start
 The process binds to `127.0.0.1:15340` by default. Put it behind a TLS
 reverse proxy for remote use. Never commit the bearer token or TLS private key.
 
+## Deployment with Muse Bridge
+
+This relay is the server component of the Muse Bridge phone path. The complete
+end-to-end installation guide — relay deployment behind a TLS reverse proxy,
+token handling, the ClawMuse OpenClaw plugin, the Android APK, pairing, and a
+live test — lives in [Muse_Bridge/INSTALL.md](https://github.com/svensons001/Muse_Bridge/blob/main/INSTALL.md).
+
 ## Security boundary
 
 `payload` and `signature` are opaque to the relay. OC_CHAT endpoints remain
