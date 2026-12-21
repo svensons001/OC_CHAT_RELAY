@@ -1,5 +1,8 @@
 # OC_CHAT_RELAY
 
+![OC_CHAT Relay Clowy Logo](assets/oc_chat_logo.png)
+
+
 Minimal relay for OC_CHAT's **already encrypted** and signed envelopes.
 
 The relay is deliberately content-blind: it does not create peer keys,
@@ -57,6 +60,11 @@ Contract tests must be extended before connecting the Android app or OpenClaw.
 
 Maintainers can inspect the repository's Actions tab for Copilot dispatch workflow run status.
 
-## Licensing
+## License
 
-Noncommercial use is permitted under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use requires a separate written license from Sven Hotzkow. See [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md) for how to request one; commercial use is not authorized until approval is confirmed in writing.
+Dual-licensed — choose either:
+
+- [PolyForm Noncommercial License 1.0.0](LICENSE) — free for noncommercial use; commercial use requires separate permission from the copyright holder.
+- [MIT License](LICENSE-MIT) — permissive alternative.
+
+Copyright (c) 2026 Sven Hotzkow. Dependencies retain their own licenses.
