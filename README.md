@@ -64,7 +64,7 @@ Maintainers can inspect the repository's Actions tab for Copilot dispatch workfl
 
 Dual-licensed — choose either:
 
-- [PolyForm Noncommercial License 1.0.0](LICENSE) — free for noncommercial use; commercial use requires separate permission from the copyright holder.
-- [MIT License](LICENSE-MIT) — permissive alternative.
+MIT License - Copyright (c) 2026 Sven Hotzkow
+MIT License - Copyright (c) 2026 Sven Hotzkow
 
 Copyright (c) 2026 Sven Hotzkow. Dependencies retain their own licenses.
